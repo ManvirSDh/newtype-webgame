@@ -10,6 +10,10 @@ import (
 const (
 	ScreenWidth  = 360
 	ScreenHeight = 640
+	ScreenTop    = 0
+	ScreenLeft   = 0
+	ScreenRight  = ScreenWidth
+	ScreenBottom = ScreenHeight
 )
 
 // func (g *Game) registerJSCallbacks() {

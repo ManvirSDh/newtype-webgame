@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"image/color"
+	// "image/color"
 	"math/rand"
 	"time"
 
@@ -52,6 +52,15 @@ func NewGame() *Game {
 	return g
 }
 
+func (g *Game) Assertions() {
+	if g.player.health < 0 {
+		g.player.health = 0
+	}
+	if g.enemy.health < 0 {
+		g.enemy.health = 0
+	}
+}
+
 func (g *Game) Update() error {
 
 	// delta time
@@ -82,11 +91,16 @@ func (g *Game) Update() error {
 		// g.notifyJSStateChange()
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
-		var temp Unit = generateUnit()
-		temp.X = rand.Float32() * 360
-		temp.Y = rand.Float32() * 640
-		temp.Color = color.RGBA{R: uint8(rand.Intn(255)), G: uint8(rand.Intn(255)), B: uint8(rand.Intn(255)), A: uint8(rand.Intn(255))}
-		g.player.units = append(g.player.units, &temp)
+		g.player.health -= rand.Int() % 20
+		g.enemy.health -= rand.Int() % 20
+		// var temp Unit = generateUnit()
+		// temp.X = rand.Float32() * 360
+		// temp.Y = rand.Float32() * 640
+		// temp.Color = color.RGBA{R: uint8(rand.Intn(255)), G: uint8(rand.Intn(255)), B: uint8(rand.Intn(255)), A: uint8(rand.Intn(255))}
+		// g.player.units = append(g.player.units, &temp)
 	}
+
+	g.Assertions()
+
 	return nil
 }

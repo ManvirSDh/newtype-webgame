@@ -21,6 +21,7 @@ const (
 	PortraitSize     = 80
 	ResourceBarSize  = 64
 	ResourceIconSize = TextHeight
+	BarHeight        = ResourceIconSize
 	ActionSize       = (ScreenWidth - PortraitSize) / 3
 )
 
@@ -28,7 +29,7 @@ const (
 var fontBytes []byte
 
 var (
-	GridColor     = color.RGBA{R: 0, G: 170, B: 0, A: 255}
+	GridColor     = color.RGBA{R: 170, G: 170, B: 170, A: 255}
 	UIColor       = color.RGBA{R: 0, G: 255, B: 0, A: 255}
 	TextColor     = color.RGBA{R: 255, G: 255, B: 255, A: 255}
 	HealthColor   = color.RGBA{R: 255, G: 100, B: 100, A: 255}
@@ -90,15 +91,21 @@ func (g *Game) drawUI(screen *ebiten.Image) {
 
 	// HEALTH BARS
 	// separators for health / resource bars
+	var spaceForHealthBar float32 = ScreenWidth - PortraitSize - ResourceBarSize - ResourceIconSize
+	startOfResourceBar := float32(PortraitSize + spaceForHealthBar)
+	startOfHealthBar := float32(PortraitSize)
+	var healthBarSizePlayer float32 = spaceForHealthBar * (float32(g.player.health) / MaxHealth)
+	var healthBarSizeEnemy float32 = spaceForHealthBar * (float32(g.enemy.health) / MaxHealth)
+
 	vector.StrokeLine(screen, PortraitSize, ResourceIconSize, ScreenWidth, ResourceIconSize, uiStrokeWidth, UIColor, false)
 	vector.StrokeLine(screen, PortraitSize, ScreenHeight-ySpace+ResourceIconSize, ScreenWidth, ScreenHeight-ySpace+ResourceIconSize, uiStrokeWidth, UIColor, false)
+	vector.DrawFilledRect(screen, startOfHealthBar, ScreenTop, healthBarSizeEnemy, BarHeight, HealthColor, false)
+	vector.DrawFilledRect(screen, startOfHealthBar, ScreenBottom-ySpace, healthBarSizePlayer, BarHeight, HealthColor, false)
 	text.Draw(screen, "HEALTH BAR", UIFontFace, PortraitSize+5, TextHeight*0.75, TextColor)
 	text.Draw(screen, "HEALTH BAR", UIFontFace, PortraitSize+5, int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
 	// TODO: Draw health bar
-	// TODO: print health numbers
 
-	spaceForHealthBar := ScreenWidth - PortraitSize - ResourceBarSize - ResourceIconSize
-	startOfResourceBar := float32(PortraitSize + spaceForHealthBar)
+	// TODO: print health numbers
 
 	// RES BARS
 	vector.StrokeLine(screen, startOfResourceBar, 0, startOfResourceBar, TextHeight, uiStrokeWidth, UIColor, false)
