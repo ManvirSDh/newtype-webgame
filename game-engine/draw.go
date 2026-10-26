@@ -19,18 +19,19 @@ const (
 	TextHeight       = PortraitSize * 0.35
 	uiStrokeWidth    = float32(2.0)
 	PortraitSize     = 80
-	ResourceBarSize  = 64
+	ResourceBarSize  = 32
 	ResourceIconSize = TextHeight
 	BarHeight        = ResourceIconSize
 	ActionSize       = (ScreenWidth - PortraitSize) / 3
 )
 
-//go:embed pixeldroidConsoleRegular.ttf
+//go:embed assets/pixeldroidConsoleRegular.ttf
 var fontBytes []byte
 
 var (
 	GridColor     = color.RGBA{R: 170, G: 170, B: 170, A: 255}
-	UIColor       = color.RGBA{R: 0, G: 255, B: 0, A: 255}
+	PlayerUIColor = color.RGBA{R: 0, G: 255, B: 0, A: 255}
+	EnemyUIColor  = color.RGBA{R: 255, G: 0, B: 0, A: 255}
 	TextColor     = color.RGBA{R: 255, G: 255, B: 255, A: 255}
 	HealthColor   = color.RGBA{R: 255, G: 100, B: 100, A: 255}
 	ResourceColor = color.RGBA{R: 100, G: 100, B: 255, A: 255}
@@ -75,17 +76,17 @@ func (g *Game) drawUI(screen *ebiten.Image) {
 	ySpace := float32(PortraitSize)
 
 	// Draw border above and below game grid
-	vector.StrokeLine(screen, 0, ySpace, ScreenWidth, ySpace, uiStrokeWidth, UIColor, false)
-	vector.StrokeLine(screen, 0, ScreenHeight-ySpace, ScreenWidth, ScreenHeight-ySpace, uiStrokeWidth, UIColor, false)
+	vector.StrokeLine(screen, 0, ySpace, ScreenWidth, ySpace, uiStrokeWidth, EnemyUIColor, false)
+	vector.StrokeLine(screen, 0, ScreenHeight-ySpace, ScreenWidth, ScreenHeight-ySpace, uiStrokeWidth, PlayerUIColor, false)
 
 	// TURN NUMBER
 	text.Draw(screen, g.turnNumberString, UIFontFace, 16, int(ySpace+16), TextColor)
 
 	// PORTRAIT
-	vector.StrokeLine(screen, PortraitSize, 0, PortraitSize, ySpace, uiStrokeWidth, UIColor, false)
-	vector.StrokeLine(screen, PortraitSize, ScreenHeight-ySpace, PortraitSize, ScreenHeight, uiStrokeWidth, UIColor, false)
-	text.Draw(screen, "COMMAND\nPORTRAIT", UIFontFace, 0, TextHeight*0.75, TextColor)
-	text.Draw(screen, "COMMAND\nPORTRAIT", UIFontFace, 0, int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
+	vector.StrokeLine(screen, PortraitSize, 0, PortraitSize, ySpace, uiStrokeWidth, EnemyUIColor, false)
+	vector.StrokeLine(screen, PortraitSize, ScreenHeight-ySpace, PortraitSize, ScreenHeight, uiStrokeWidth, PlayerUIColor, false)
+	text.Draw(screen, "COM\nPORTRAIT", UIFontFace, 0, TextHeight*0.75, TextColor)
+	text.Draw(screen, "COM\nPORTRAIT", UIFontFace, 0, int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
 	// TODO: Read portraits from file and actually display
 	// get commander name and then display corresponding image
 
@@ -97,35 +98,31 @@ func (g *Game) drawUI(screen *ebiten.Image) {
 	var healthBarSizePlayer float32 = spaceForHealthBar * (float32(g.player.health) / MaxHealth)
 	var healthBarSizeEnemy float32 = spaceForHealthBar * (float32(g.enemy.health) / MaxHealth)
 
-	vector.StrokeLine(screen, PortraitSize, ResourceIconSize, ScreenWidth, ResourceIconSize, uiStrokeWidth, UIColor, false)
-	vector.StrokeLine(screen, PortraitSize, ScreenHeight-ySpace+ResourceIconSize, ScreenWidth, ScreenHeight-ySpace+ResourceIconSize, uiStrokeWidth, UIColor, false)
 	vector.DrawFilledRect(screen, startOfHealthBar, ScreenTop, healthBarSizeEnemy, BarHeight, HealthColor, false)
 	vector.DrawFilledRect(screen, startOfHealthBar, ScreenBottom-ySpace, healthBarSizePlayer, BarHeight, HealthColor, false)
-	text.Draw(screen, "HEALTH BAR", UIFontFace, PortraitSize+5, TextHeight*0.75, TextColor)
-	text.Draw(screen, "HEALTH BAR", UIFontFace, PortraitSize+5, int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
-	// TODO: Draw health bar
-
-	// TODO: print health numbers
+	vector.StrokeLine(screen, PortraitSize, ResourceIconSize, ScreenWidth, ResourceIconSize, uiStrokeWidth, EnemyUIColor, false)
+	vector.StrokeLine(screen, PortraitSize, ScreenHeight-ySpace+ResourceIconSize, ScreenWidth, ScreenHeight-ySpace+ResourceIconSize, uiStrokeWidth, PlayerUIColor, false)
+	text.Draw(screen, g.enemy.healthString, UIFontFace, PortraitSize+5, TextHeight*0.75, TextColor)
+	text.Draw(screen, g.player.healthString, UIFontFace, PortraitSize+5, int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
 
 	// RES BARS
-	vector.StrokeLine(screen, startOfResourceBar, 0, startOfResourceBar, TextHeight, uiStrokeWidth, UIColor, false)
-	vector.StrokeLine(screen, startOfResourceBar, ScreenHeight-ySpace+(TextHeight), startOfResourceBar, ScreenHeight-ySpace, uiStrokeWidth, UIColor, false)
-	text.Draw(screen, "RES. BAR", UIFontFace, int(startOfResourceBar), TextHeight*0.75, TextColor)
-	text.Draw(screen, "RES. BAR", UIFontFace, int(startOfResourceBar), int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
-	// TODO: draw res bar and draw res number
+	vector.StrokeLine(screen, startOfResourceBar, 0, startOfResourceBar, TextHeight, uiStrokeWidth, EnemyUIColor, false)
+	vector.StrokeLine(screen, startOfResourceBar, ScreenHeight-ySpace+(TextHeight), startOfResourceBar, ScreenHeight-ySpace, uiStrokeWidth, PlayerUIColor, false)
+	text.Draw(screen, g.enemy.resourceString, UIFontFace, int(startOfResourceBar), TextHeight*0.75, TextColor)
+	text.Draw(screen, g.enemy.resourceString, UIFontFace, int(startOfResourceBar), int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
 
 	// POSSIBLE ACTIONS
-	vector.StrokeLine(screen, PortraitSize+ActionSize, TextHeight, PortraitSize+ActionSize, ySpace, uiStrokeWidth, UIColor, false)
-	vector.StrokeLine(screen, PortraitSize+(2*ActionSize), TextHeight, PortraitSize+(2*ActionSize), ySpace, uiStrokeWidth, UIColor, false)
-	vector.StrokeLine(screen, PortraitSize+ActionSize, ScreenHeight-ySpace+TextHeight, PortraitSize+ActionSize, ScreenHeight, uiStrokeWidth, UIColor, false)
-	vector.StrokeLine(screen, PortraitSize+(2*ActionSize), ScreenHeight-ySpace+TextHeight, PortraitSize+(2*ActionSize), ScreenHeight, uiStrokeWidth, UIColor, false)
+	vector.StrokeLine(screen, PortraitSize+ActionSize, TextHeight, PortraitSize+ActionSize, ySpace, uiStrokeWidth, EnemyUIColor, false)
+	vector.StrokeLine(screen, PortraitSize+(2*ActionSize), TextHeight, PortraitSize+(2*ActionSize), ySpace, uiStrokeWidth, EnemyUIColor, false)
+	vector.StrokeLine(screen, PortraitSize+ActionSize, ScreenHeight-ySpace+TextHeight, PortraitSize+ActionSize, ScreenHeight, uiStrokeWidth, PlayerUIColor, false)
+	vector.StrokeLine(screen, PortraitSize+(2*ActionSize), ScreenHeight-ySpace+TextHeight, PortraitSize+(2*ActionSize), ScreenHeight, uiStrokeWidth, PlayerUIColor, false)
 
-	text.Draw(screen, "ACT 1", UIFontFace, PortraitSize, TextHeight*01.75, TextColor)
-	text.Draw(screen, "ACT 1", UIFontFace, PortraitSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
-	text.Draw(screen, "ACT 2", UIFontFace, PortraitSize+ActionSize, TextHeight*1.75, TextColor)
-	text.Draw(screen, "ACT 2", UIFontFace, PortraitSize+ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
-	text.Draw(screen, "ACT 3", UIFontFace, PortraitSize+2*ActionSize, TextHeight*1.75, TextColor)
-	text.Draw(screen, "ACT 3", UIFontFace, PortraitSize+2*ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
+	text.Draw(screen, "Spawn\nA", UIFontFace, PortraitSize, TextHeight*01.75, TextColor)
+	text.Draw(screen, "Spawn\nA", UIFontFace, PortraitSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
+	text.Draw(screen, "Lay\nMine", UIFontFace, PortraitSize+ActionSize, TextHeight*1.75, TextColor)
+	text.Draw(screen, "Lay\nMine", UIFontFace, PortraitSize+ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
+	text.Draw(screen, "Spawn\nB", UIFontFace, PortraitSize+2*ActionSize, TextHeight*1.75, TextColor)
+	text.Draw(screen, "Spawn\nB", UIFontFace, PortraitSize+2*ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
 }
 
 func (g *Game) drawUnits(screen *ebiten.Image) {

@@ -5,10 +5,12 @@ import (
 )
 
 type Player struct {
-	health    int
-	units     []*Unit
-	resources int
-	commander string
+	health         int
+	healthString   string
+	units          []*Unit
+	resources      int
+	resourceString string
+	commander      string
 }
 
 type Unit struct {

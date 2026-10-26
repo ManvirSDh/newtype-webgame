@@ -14,7 +14,7 @@ const (
 	GridWidth           = 15
 	GridHeight          = 12
 	MaxHealth           = 255
-	TurnLengthInSeconds = 5.0
+	TurnLengthInSeconds = 0.6
 )
 
 type Cell struct {
@@ -39,8 +39,8 @@ func NewGame() *Game {
 	var grid [GridWidth][GridHeight]Cell
 
 	g := &Game{
-		player:           Player{health: MaxHealth, units: []*Unit{}, resources: 3, commander: "test"},
-		enemy:            Player{health: MaxHealth, units: []*Unit{}, resources: 3, commander: "test"},
+		player:           Player{health: MaxHealth, units: []*Unit{}, resources: 3, commander: "karellan"},
+		enemy:            Player{health: MaxHealth, units: []*Unit{}, resources: 3, commander: "zohar"},
 		turnNumber:       1,
 		turnNumberString: "Turn 1",
 		statusMsg:        "Ready - Touch/Click to Move",
@@ -59,6 +59,12 @@ func (g *Game) Assertions() {
 	if g.enemy.health < 0 {
 		g.enemy.health = 0
 	}
+
+	g.turnNumberString = fmt.Sprintf("Turn %d", g.turnNumber)
+	g.player.healthString = fmt.Sprintf("%d / %d", g.player.health, MaxHealth)
+	g.enemy.healthString = fmt.Sprintf("%d / %d", g.enemy.health, MaxHealth)
+	g.player.resourceString = fmt.Sprintf("%d", g.player.resources)
+	g.enemy.resourceString = fmt.Sprintf("%d", g.enemy.resources)
 }
 
 func (g *Game) Update() error {
@@ -77,7 +83,10 @@ func (g *Game) Update() error {
 	if g.timeAcc >= TurnLengthInSeconds {
 		g.timeAcc -= TurnLengthInSeconds
 		g.turnNumber += 1
-		g.turnNumberString = fmt.Sprintf("Turn %d", g.turnNumber)
+		g.player.health -= rand.Int() % 5
+		g.enemy.health -= rand.Int() % 5
+		g.player.resources += 1
+		g.enemy.resources += 1
 	}
 
 	// Handle Touch or Click input
@@ -91,8 +100,6 @@ func (g *Game) Update() error {
 		// g.notifyJSStateChange()
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
-		g.player.health -= rand.Int() % 20
-		g.enemy.health -= rand.Int() % 20
 		// var temp Unit = generateUnit()
 		// temp.X = rand.Float32() * 360
 		// temp.Y = rand.Float32() * 640
