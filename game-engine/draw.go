@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
+	"fmt"
+	"image"
 	"image/color"
+	_ "image/png"
 	"log"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text"
@@ -25,6 +30,11 @@ const (
 //go:embed assets/pixeldroidConsoleRegular.ttf
 var fontBytes []byte
 
+//go:embed assets/commander_icon.png
+var commanderIconBytes []byte
+
+var commanderIcons = map[string]*ebiten.Image{}
+
 var (
 	GridColor     = color.RGBA{R: 170, G: 170, B: 170, A: 255}
 	PlayerUIColor = color.RGBA{R: 0, G: 255, B: 0, A: 255}
@@ -42,6 +52,15 @@ func init() {
 		log.Fatalf("Failed to parse embedded font: %v", err)
 	}
 
+	iconImg, _, err := image.Decode(bytes.NewReader(commanderIconBytes))
+	if err != nil {
+		log.Fatalf("Failed to decode commander icon: %v", err)
+	}
+	icon := ebiten.NewImageFromImage(iconImg)
+	for _, name := range Commanders {
+		commanderIcons[name] = icon
+	}
+
 	const dpi = 72
 	UIFontFace, err = opentype.NewFace(tt, &opentype.FaceOptions{
 		Size:    TextHeight,
@@ -54,18 +73,24 @@ func init() {
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
+	if g.state == StateCommanderSelect {
+		g.drawBackground(screen)
+		g.drawCommanderSelect(screen)
+		return
+	}
 	g.drawBackground(screen)
+	g.drawMineZones(screen)
 	g.drawGrid(screen)
 
 	g.drawUnits(screen)
+	g.drawDirectionArrows(screen)
 	g.drawUI(screen)
-
-	// Debug / Status Info
-	// ebitenutil.DebugPrint(screen, fmt.Sprintf("NEWTYPE 2D ENGINE (GO WASM)\nTurn: %d | Status: %s", g.turnNumber, g.statusMsg))
+	if g.state == StateGameOver {
+		g.drawGameOver(screen)
+	}
 }
 
 func (g *Game) drawBackground(screen *ebiten.Image) {
-	// Background
 	screen.Fill(color.RGBA{R: 18, G: 24, B: 38, A: 255})
 }
 
@@ -81,6 +106,13 @@ func calcGridSize() (float32, float32, float32, float32, float32) {
 	yOffset := (ScreenHeight - gridScreenHeight) / 2.0
 	xOffset := (ScreenWidth - gridScreenWidth) / 2.0
 	return hexRadius, gridScreenHeight, gridScreenWidth, yOffset, xOffset
+}
+
+func hexCenter(column, row int) (float32, float32) {
+	hexRadius, _, _, yOffset, xOffset := calcGridSize()
+	x := xOffset + float32(column)*1.5*hexRadius + hexRadius
+	y := yOffset + float32(row*2)*hexRadius + hexRadius*float32(column%2+1)
+	return x, y
 }
 
 func (g *Game) drawGrid(screen *ebiten.Image) {
@@ -113,22 +145,133 @@ func (g *Game) drawGrid(screen *ebiten.Image) {
 	}
 }
 
-func (g *Game) drawUnits(screen *ebiten.Image) {
-	for _, unit := range g.player.units {
-		vector.DrawFilledCircle(screen, unit.X, unit.Y, 20.0, unit.Color, true)
+var ArrowColor = color.RGBA{R: 255, G: 255, B: 0, A: 255}
+
+func (g *Game) drawDirectionArrows(screen *ebiten.Image) {
+	if g.selected == nil {
+		return
+	}
+	hexRadius, _, _, _, _ := calcGridSize()
+	for d := DirUp; d <= DirUpLeft; d++ {
+		tx, ty, hx, hy := arrowEndpoints(g.selected, d, hexRadius)
+		vector.StrokeLine(screen, tx, ty, hx, hy, uiStrokeWidth, ArrowColor, true)
+		angle := math.Atan2(float64(hy-ty), float64(hx-tx))
+		for _, side := range []float64{-0.5, 0.5} {
+			bx := hx - float32(math.Cos(angle+side))*hexRadius*0.35
+			by := hy - float32(math.Sin(angle+side))*hexRadius*0.35
+			vector.StrokeLine(screen, hx, hy, bx, by, uiStrokeWidth, ArrowColor, true)
+		}
 	}
 }
 
-// TODO: Next function to write up, need to draw rectangles for UI and section it for player name, commander, resource count, and possible actions
+func (g *Game) drawUnits(screen *ebiten.Image) {
+	hexRadius, _, _, _, _ := calcGridSize()
+	for _, p := range []*Player{&g.enemy, &g.player} {
+		ring := PlayerUIColor
+		if p == &g.enemy {
+			ring = EnemyUIColor
+		}
+		for _, unit := range p.units {
+			vector.DrawFilledCircle(screen, unit.X, unit.Y, hexRadius*0.6, unit.Color, true)
+			vector.StrokeCircle(screen, unit.X, unit.Y, hexRadius*0.6, uiStrokeWidth, ring, true)
+			if g.selected != unit {
+				drawDirectionTriangle(screen, unit, hexRadius)
+			}
+			drawUnitHealthBar(screen, unit, hexRadius)
+		}
+	}
+}
+
+var (
+	dirMarkerColor = ArrowColor
+	whitePixel     = newWhitePixel()
+)
+
+func newWhitePixel() *ebiten.Image {
+	img := ebiten.NewImage(1, 1)
+	img.Fill(color.White)
+	return img
+}
+
+func drawUnitHealthBar(screen *ebiten.Image, u *Unit, hexRadius float32) {
+	if u.MaxHealth <= 0 {
+		return
+	}
+	w, h := hexRadius*1.2, float32(3)
+	x, y := u.X-w/2, u.Y+hexRadius*0.7
+	frac := float32(u.Health) / float32(u.MaxHealth)
+	frac = max(0, min(1, frac))
+	vector.DrawFilledRect(screen, x, y, w, h, color.RGBA{R: 60, G: 0, B: 0, A: 255}, false)
+	vector.DrawFilledRect(screen, x, y, w*frac, h, HealthColor, false)
+}
+
+var (
+	mineLaidColor    = color.RGBA{R: 255, G: 0, B: 0, A: 70}
+	minePreviewColor = color.RGBA{R: 255, G: 0, B: 0, A: 30}
+)
+
+func fillHex(screen *ebiten.Image, x, y, r float32, c color.RGBA) {
+	a := float32(c.A) / 255
+	vert := func(px, py float32) ebiten.Vertex {
+		return ebiten.Vertex{DstX: px, DstY: py, ColorR: float32(c.R) / 255 * a, ColorG: float32(c.G) / 255 * a, ColorB: float32(c.B) / 255 * a, ColorA: a}
+	}
+	vs := []ebiten.Vertex{
+		vert(x, y),
+		vert(x-r, y), vert(x-r/2, y-r), vert(x+r/2, y-r), vert(x+r, y), vert(x+r/2, y+r), vert(x-r/2, y+r),
+	}
+	idx := []uint16{0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 1}
+	screen.DrawTriangles(vs, idx, whitePixel, nil)
+}
+
+func (g *Game) drawMineZones(screen *ebiten.Image) {
+	hexRadius, _, _, _, _ := calcGridSize()
+	for _, m := range g.mines {
+		for _, c := range m.Cells {
+			x, y := hexCenter(c[0], c[1])
+			fillHex(screen, x, y, hexRadius, mineLaidColor)
+		}
+	}
+	if g.placingMine {
+		cx, cy := ebiten.CursorPosition()
+		if col, row, ok := cellAtPoint(cx, cy); ok {
+			for _, c := range mineCells(col, row) {
+				x, y := hexCenter(c[0], c[1])
+				fillHex(screen, x, y, hexRadius, minePreviewColor)
+			}
+		}
+	}
+}
+
+func drawDirectionTriangle(screen *ebiten.Image, u *Unit, hexRadius float32) {
+	v := dirVectors[u.MoveDirection]
+	l := math.Hypot(v[0], v[1])
+	dx, dy := float32(v[0]/l), float32(v[1]/l)
+	px, py := -dy, dx
+	tip := hexRadius * 0.35
+	back := hexRadius * 0.15
+	half := hexRadius * 0.15
+	pts := [3][2]float32{
+		{u.X + dx*tip, u.Y + dy*tip},
+		{u.X - dx*back + px*half, u.Y - dy*back + py*half},
+		{u.X - dx*back - px*half, u.Y - dy*back - py*half},
+	}
+	cr, cg, cb, ca := dirMarkerColor.RGBA()
+	var vs [3]ebiten.Vertex
+	for i, p := range pts {
+		vs[i] = ebiten.Vertex{
+			DstX: p[0], DstY: p[1], SrcX: 0, SrcY: 0,
+			ColorR: float32(cr) / 0xffff, ColorG: float32(cg) / 0xffff, ColorB: float32(cb) / 0xffff, ColorA: float32(ca) / 0xffff,
+		}
+	}
+	screen.DrawTriangles(vs[:], []uint16{0, 1, 2}, whitePixel, nil)
+}
+
 func (g *Game) drawUI(screen *ebiten.Image) {
-	// Calculate empty space for header / footer UI
 	ySpace := float32(PortraitSize)
 
-	// Draw border above and below game grid
 	vector.StrokeLine(screen, 0, ySpace, ScreenWidth, ySpace, uiStrokeWidth, EnemyUIColor, false)
 	vector.StrokeLine(screen, 0, ScreenHeight-ySpace, ScreenWidth, ScreenHeight-ySpace, uiStrokeWidth, PlayerUIColor, false)
 
-	// TURN NUMBER
 	text.Draw(screen, g.turnNumberString, UIFontFace, 16, int(ySpace+16), TextColor)
 
 	g.drawPortraits(screen, ySpace)
@@ -138,18 +281,13 @@ func (g *Game) drawUI(screen *ebiten.Image) {
 }
 
 func (g *Game) drawPortraits(screen *ebiten.Image, ySpace float32) {
-	// PORTRAIT
 	vector.StrokeLine(screen, PortraitSize, 0, PortraitSize, ySpace, uiStrokeWidth, EnemyUIColor, false)
 	vector.StrokeLine(screen, PortraitSize, ScreenHeight-ySpace, PortraitSize, ScreenHeight, uiStrokeWidth, PlayerUIColor, false)
-	text.Draw(screen, "COM\nPORTRAIT", UIFontFace, 0, TextHeight*0.75, TextColor)
-	text.Draw(screen, "COM\nPORTRAIT", UIFontFace, 0, int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
-	// TODO: Read portraits from file and actually display
-	// get commander name and then display corresponding image
+	drawCommanderIcon(screen, g.enemy.commander, 0, 0, PortraitSize)
+	drawCommanderIcon(screen, g.player.commander, 0, ScreenHeight-ySpace, PortraitSize)
 }
 
 func (g *Game) drawHealthBars(screen *ebiten.Image, ySpace float32) {
-	// HEALTH BARS
-	// separators for health / resource bars
 	var spaceForHealthBar float32 = ScreenWidth - PortraitSize - ResourceBarSize - ResourceIconSize
 	startOfHealthBar := float32(PortraitSize)
 	var healthBarSizePlayer float32 = spaceForHealthBar * (float32(g.player.health) / MaxHealth)
@@ -166,24 +304,88 @@ func (g *Game) drawHealthBars(screen *ebiten.Image, ySpace float32) {
 func (g *Game) drawResourceBars(screen *ebiten.Image, ySpace float32) {
 	spaceForHealthBar := float32(ScreenWidth - PortraitSize - ResourceBarSize - ResourceIconSize)
 	startOfResourceBar := float32(PortraitSize) + spaceForHealthBar
-	// RES BARS
 	vector.StrokeLine(screen, startOfResourceBar, 0, startOfResourceBar, TextHeight, uiStrokeWidth, EnemyUIColor, false)
 	vector.StrokeLine(screen, startOfResourceBar, ScreenHeight-ySpace+(TextHeight), startOfResourceBar, ScreenHeight-ySpace, uiStrokeWidth, PlayerUIColor, false)
 	text.Draw(screen, g.enemy.resourceString, UIFontFace, int(startOfResourceBar), TextHeight*0.75, TextColor)
-	text.Draw(screen, g.enemy.resourceString, UIFontFace, int(startOfResourceBar), int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
+	text.Draw(screen, g.player.resourceString, UIFontFace, int(startOfResourceBar), int(ScreenHeight-ySpace+TextHeight*0.75), TextColor)
 }
 
 func (g *Game) drawActions(screen *ebiten.Image, ySpace float32) {
-	// POSSIBLE ACTIONS
 	vector.StrokeLine(screen, PortraitSize+ActionSize, TextHeight, PortraitSize+ActionSize, ySpace, uiStrokeWidth, EnemyUIColor, false)
 	vector.StrokeLine(screen, PortraitSize+(2*ActionSize), TextHeight, PortraitSize+(2*ActionSize), ySpace, uiStrokeWidth, EnemyUIColor, false)
 	vector.StrokeLine(screen, PortraitSize+ActionSize, ScreenHeight-ySpace+TextHeight, PortraitSize+ActionSize, ScreenHeight, uiStrokeWidth, PlayerUIColor, false)
 	vector.StrokeLine(screen, PortraitSize+(2*ActionSize), ScreenHeight-ySpace+TextHeight, PortraitSize+(2*ActionSize), ScreenHeight, uiStrokeWidth, PlayerUIColor, false)
 
-	text.Draw(screen, "Spawn\nA", UIFontFace, PortraitSize, TextHeight*01.75, TextColor)
-	text.Draw(screen, "Spawn\nA", UIFontFace, PortraitSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
-	text.Draw(screen, "Lay\nMine", UIFontFace, PortraitSize+ActionSize, TextHeight*1.75, TextColor)
-	text.Draw(screen, "Lay\nMine", UIFontFace, PortraitSize+ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
-	text.Draw(screen, "Spawn\nB", UIFontFace, PortraitSize+2*ActionSize, TextHeight*1.75, TextColor)
-	text.Draw(screen, "Spawn\nB", UIFontFace, PortraitSize+2*ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
+	text.Draw(screen, fmt.Sprintf("Spawn\nA (%d)", SpawnACost), UIFontFace, PortraitSize, TextHeight*01.75, TextColor)
+	text.Draw(screen, fmt.Sprintf("Spawn\nA (%d)", SpawnACost), UIFontFace, PortraitSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
+	text.Draw(screen, fmt.Sprintf("Lay\nMine (%d)", MineCost), UIFontFace, PortraitSize+ActionSize, TextHeight*1.75, TextColor)
+	text.Draw(screen, fmt.Sprintf("Lay\nMine (%d)", MineCost), UIFontFace, PortraitSize+ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
+	text.Draw(screen, fmt.Sprintf("Spawn\nB (%d)", SpawnBCost), UIFontFace, PortraitSize+2*ActionSize, TextHeight*1.75, TextColor)
+	text.Draw(screen, fmt.Sprintf("Spawn\nB (%d)", SpawnBCost), UIFontFace, PortraitSize+2*ActionSize, int(ScreenHeight-ySpace+TextHeight*1.75), TextColor)
+}
+
+const (
+	selectIconScale = 3.0
+	selectIconSize  = 32 * selectIconScale
+	selectSlotWidth = ScreenWidth / 3
+	selectIconY     = ScreenHeight/2 - selectIconSize/2
+)
+
+func commanderAt(x, y int) int {
+	if float32(y) < selectIconY || float32(y) > selectIconY+selectIconSize+TextHeight*2 {
+		return -1
+	}
+	i := x / selectSlotWidth
+	if i < 0 || i >= len(Commanders) {
+		return -1
+	}
+	return i
+}
+
+func drawCommanderIcon(screen *ebiten.Image, name string, x, y, size float32) {
+	icon, ok := commanderIcons[name]
+	if !ok {
+		return
+	}
+	scale := float64(size-uiStrokeWidth*2) / float64(icon.Bounds().Dx())
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(float64(x+uiStrokeWidth), float64(y+uiStrokeWidth))
+	screen.DrawImage(icon, op)
+}
+
+func drawCenteredText(screen *ebiten.Image, s string, centerX, y int) {
+	w := font.MeasureString(UIFontFace, s).Ceil()
+	text.Draw(screen, s, UIFontFace, centerX-w/2, y, TextColor)
+}
+
+func (g *Game) drawCommanderSelect(screen *ebiten.Image) {
+	drawCenteredText(screen, "Choose your commander", ScreenWidth/2, int(selectIconY)-40)
+	for i, name := range Commanders {
+		cx := float32(i*selectSlotWidth + selectSlotWidth/2)
+		x := cx - selectIconSize/2
+		drawCommanderIcon(screen, name, x, selectIconY, selectIconSize)
+		border := GridColor
+		if g.player.commander == name {
+			border = PlayerUIColor
+		}
+		vector.StrokeRect(screen, x, selectIconY, selectIconSize, selectIconSize, uiStrokeWidth, border, false)
+		drawCenteredText(screen, name, int(cx), int(selectIconY+selectIconSize+TextHeight*1.5))
+	}
+	if g.player.commander != "" && !g.enemyReady {
+		drawCenteredText(screen, "Waiting for opponent...", ScreenWidth/2, int(selectIconY+selectIconSize)+100)
+	}
+}
+
+func (g *Game) drawGameOver(screen *ebiten.Image) {
+	vector.DrawFilledRect(screen, 0, 0, ScreenWidth, ScreenHeight, color.RGBA{A: 180}, false)
+	msg := "You lose"
+	if g.playerWon {
+		msg = "You win"
+	}
+	b := text.BoundString(UIFontFace, msg)
+	x := (ScreenWidth - b.Dx()) / 2
+	y := (ScreenHeight + b.Dy()) / 2
+	text.Draw(screen, msg, UIFontFace, x, y, TextColor)
+	drawCenteredText(screen, "Click to restart", ScreenWidth/2, y+30)
 }
