@@ -16,6 +16,15 @@ const (
 	ScreenBottom = ScreenHeight
 )
 
+func main() {
+	game := NewGame()
+	ebiten.SetWindowSize(ScreenWidth, ScreenHeight)
+	ebiten.SetWindowTitle("Newtype Game")
+	if err := ebiten.RunGame(game); err != nil {
+		log.Fatal(err)
+	}
+}
+
 // func (g *Game) registerJSCallbacks() {
 // 	// Register JS function window.onNetworkSignal(jsonStr)
 // 	js.Global().Set("onNetworkSignal", js.FuncOf(func(this js.Value, args []js.Value) any {
@@ -40,16 +49,3 @@ const (
 // 		sendFn.Invoke(payload)
 // 	}
 // }
-
-func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
-	return ScreenWidth, ScreenHeight
-}
-
-func main() {
-	game := NewGame()
-	ebiten.SetWindowSize(ScreenWidth, ScreenHeight)
-	ebiten.SetWindowTitle("Newtype Game")
-	if err := ebiten.RunGame(game); err != nil {
-		log.Fatal(err)
-	}
-}

@@ -38,3 +38,9 @@ func generateUnit() Unit {
 		Color:    color.RGBA{R: 180, G: 180, B: 180, A: 255},
 	}
 }
+
+type Cell struct {
+	isResourceArea bool
+	unitInside     *Unit
+	isAttackRange  bool
+}

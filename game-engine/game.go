@@ -17,12 +17,6 @@ const (
 	TurnLengthInSeconds = 0.6
 )
 
-type Cell struct {
-	isResourceArea bool
-	unitInside     *Unit
-	isAttackRange  bool
-}
-
 type Game struct {
 	player           Player
 	enemy            Player
@@ -79,6 +73,14 @@ func (g *Game) Update() error {
 	g.timeAcc += dt
 	g.lastTime = now
 
+	g.updateTurn()
+	g.handleInput()
+	g.Assertions()
+
+	return nil
+}
+
+func (g *Game) updateTurn() {
 	// TURN TICK
 	if g.timeAcc >= TurnLengthInSeconds {
 		g.timeAcc -= TurnLengthInSeconds
@@ -88,7 +90,9 @@ func (g *Game) Update() error {
 		g.player.resources += 1
 		g.enemy.resources += 1
 	}
+}
 
+func (g *Game) handleInput() {
 	// Handle Touch or Click input
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		cx, cy := ebiten.CursorPosition()
@@ -106,8 +110,8 @@ func (g *Game) Update() error {
 		// temp.Color = color.RGBA{R: uint8(rand.Intn(255)), G: uint8(rand.Intn(255)), B: uint8(rand.Intn(255)), A: uint8(rand.Intn(255))}
 		// g.player.units = append(g.player.units, &temp)
 	}
+}
 
-	g.Assertions()
-
-	return nil
+func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
+	return ScreenWidth, ScreenHeight
 }
