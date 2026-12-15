@@ -15,6 +15,8 @@ const (
 	GridHeight          = 12
 	MaxHealth           = 100
 	TurnLengthInSeconds = 0.6
+	DamagePopupDuration = time.Duration(TurnLengthInSeconds * 0.5 * 1e9)
+	DamagePopupFlash    = DamagePopupDuration / 3
 )
 
 type Game struct {
@@ -37,6 +39,14 @@ type Game struct {
 	mines            []*MineZone
 	placingMine      bool
 	gameOverAt       time.Time
+	popups           []damagePopup
+}
+
+type damagePopup struct {
+	x, y   float32
+	amount int
+	born   time.Time
+	large  bool
 }
 
 func NewGame() *Game {
@@ -130,6 +140,7 @@ func (g *Game) Update() error {
 	g.timeAcc += dt
 	g.lastTime = now
 
+	g.expirePopups(now)
 	g.updateTurn()
 	g.handleInput()
 	g.Assertions()
@@ -139,6 +150,16 @@ func (g *Game) Update() error {
 }
 
 // If both hit zero on the same turn tick the player loses.
+func (g *Game) expirePopups(now time.Time) {
+	live := g.popups[:0]
+	for _, p := range g.popups {
+		if now.Sub(p.born) < DamagePopupDuration {
+			live = append(live, p)
+		}
+	}
+	g.popups = live
+}
+
 func (g *Game) checkGameOver() {
 	if g.player.health <= 0 {
 		g.state = StateGameOver
@@ -310,8 +331,10 @@ func (g *Game) resolveCombat() {
 			}
 		}
 	}
+	now := time.Now()
 	for u, dmg := range damage {
 		u.Health -= dmg
+		g.popups = append(g.popups, damagePopup{x: u.X, y: u.Y, amount: dmg, born: now})
 	}
 	for _, p := range []*Player{&g.player, &g.enemy} {
 		alive := p.units[:0]
@@ -333,14 +356,20 @@ func (g *Game) resolveCombat() {
 }
 
 func (g *Game) attackPlayers() {
+	now := time.Now()
+	hit := func(u *Unit) {
+		g.popups = append(g.popups, damagePopup{x: u.X, y: u.Y, amount: u.Attack, born: now, large: true})
+	}
 	for _, u := range g.player.units {
 		if _, r, ok := g.cellOf(u); ok && r == 0 {
 			g.enemy.health -= u.Attack
+			hit(u)
 		}
 	}
 	for _, u := range g.enemy.units {
 		if _, r, ok := g.cellOf(u); ok && r == GridHeight-1 {
 			g.player.health -= u.Attack
+			hit(u)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	_ "image/png"
 	"log"
 	"math"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -27,17 +28,35 @@ const (
 //go:embed assets/terminus24.png
 var fontAtlasBytes []byte
 
-// Terminus 12x24 bitmap strike, baked by assets/gen_terminus_atlas.py.
+//go:embed assets/terminus12.png
+var smallFontAtlasBytes []byte
+
 const (
-	glyphW      = 12
-	glyphH      = 24
-	glyphAscent = 20
-	lineHeight  = 24
-	firstGlyph  = 32
-	lastGlyph   = 126
+	firstGlyph = 32
+	lastGlyph  = 126
 )
 
-var glyphs [lastGlyph - firstGlyph + 1]*ebiten.Image
+// pixelFont is a Terminus Bold bitmap strike baked by assets/gen_terminus_atlas.py.
+type pixelFont struct {
+	w, h, ascent int
+	glyphs       [lastGlyph - firstGlyph + 1]*ebiten.Image
+}
+
+var (
+	uiFont    = &pixelFont{w: 12, h: 24, ascent: 20}
+	smallFont = &pixelFont{w: 6, h: 12, ascent: 10}
+)
+
+func (f *pixelFont) load(data []byte) {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		log.Fatalf("Failed to decode font atlas: %v", err)
+	}
+	atlas := ebiten.NewImageFromImage(img)
+	for i := range f.glyphs {
+		f.glyphs[i] = atlas.SubImage(image.Rect(i*f.w, 0, (i+1)*f.w, f.h)).(*ebiten.Image)
+	}
+}
 
 //go:embed assets/commander_icon.png
 var commanderIconBytes []byte
@@ -51,17 +70,14 @@ var (
 	TextColor     = color.RGBA{R: 255, G: 255, B: 255, A: 255}
 	HealthColor   = color.RGBA{R: 255, G: 100, B: 100, A: 255}
 	ResourceColor = color.RGBA{R: 100, G: 100, B: 255, A: 255}
+
+	DamagePopupRed    = color.RGBA{R: 255, G: 50, B: 50, A: 255}
+	DamagePopupYellow = color.RGBA{R: 255, G: 220, B: 0, A: 255}
 )
 
 func init() {
-	atlasImg, _, err := image.Decode(bytes.NewReader(fontAtlasBytes))
-	if err != nil {
-		log.Fatalf("Failed to decode font atlas: %v", err)
-	}
-	atlas := ebiten.NewImageFromImage(atlasImg)
-	for i := range glyphs {
-		glyphs[i] = atlas.SubImage(image.Rect(i*glyphW, 0, (i+1)*glyphW, glyphH)).(*ebiten.Image)
-	}
+	uiFont.load(fontAtlasBytes)
+	smallFont.load(smallFontAtlasBytes)
 
 	iconImg, _, err := image.Decode(bytes.NewReader(commanderIconBytes))
 	if err != nil {
@@ -84,8 +100,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	g.drawGrid(screen)
 
 	g.drawUnits(screen)
+	g.drawDamagePopups(screen, false)
 	g.drawDirectionArrows(screen)
 	g.drawUI(screen)
+	g.drawDamagePopups(screen, true)
 	if g.state == StateGameOver {
 		g.drawGameOver(screen)
 	}
@@ -386,39 +404,69 @@ func (g *Game) drawGameOver(screen *ebiten.Image) {
 		msg = "You win"
 	}
 	x := (ScreenWidth - measureText(msg)) / 2
-	y := (ScreenHeight + glyphAscent) / 2
+	y := (ScreenHeight + uiFont.ascent) / 2
 	drawText(screen, msg, x, y, TextColor)
 	drawCenteredText(screen, "Click to restart", ScreenWidth/2, y+30)
 }
 
 func measureText(s string) int {
+	return measureTextWith(uiFont, s)
+}
+
+func measureTextWith(f *pixelFont, s string) int {
 	widest, cur := 0, 0
 	for _, r := range s {
 		if r == '\n' {
 			cur = 0
 			continue
 		}
-		cur += glyphW
+		cur += f.w
 		widest = max(widest, cur)
 	}
 	return widest
 }
 
-// drawText draws s with its first baseline at y, left edge at x.
 func drawText(screen *ebiten.Image, s string, x, y int, clr color.Color) {
+	drawTextWith(screen, uiFont, s, x, y, clr)
+}
+
+// drawTextWith draws s with its first baseline at y, left edge at x.
+func drawTextWith(screen *ebiten.Image, f *pixelFont, s string, x, y int, clr color.Color) {
 	var op ebiten.DrawImageOptions
 	op.ColorScale.ScaleWithColor(clr)
 	cx, cy := x, y
 	for _, r := range s {
 		if r == '\n' {
-			cx, cy = x, cy+lineHeight
+			cx, cy = x, cy+f.h
 			continue
 		}
 		if r >= firstGlyph && r <= lastGlyph {
 			op.GeoM.Reset()
-			op.GeoM.Translate(float64(cx), float64(cy-glyphAscent))
-			screen.DrawImage(glyphs[r-firstGlyph], &op)
+			op.GeoM.Translate(float64(cx), float64(cy-f.ascent))
+			screen.DrawImage(f.glyphs[r-firstGlyph], &op)
 		}
-		cx += glyphW
+		cx += f.w
+	}
+}
+
+func (g *Game) drawDamagePopups(screen *ebiten.Image, large bool) {
+	hexRadius, _, _, _, _ := calcGridSize()
+	for _, p := range g.popups {
+		elapsed := time.Since(p.born)
+		if p.large != large || elapsed >= DamagePopupDuration {
+			continue
+		}
+		clr := DamagePopupRed
+		if int(elapsed/DamagePopupFlash)%2 == 1 {
+			clr = DamagePopupYellow
+		}
+		s := fmt.Sprintf("%d", p.amount)
+		if p.large {
+			drawTextWith(screen, uiFont, s, int(p.x)-measureTextWith(uiFont, s)/2, int(p.y-hexRadius*0.6-4), clr)
+			continue
+		}
+		x := int(p.x) - measureTextWith(smallFont, s)/2
+		y := int(p.y - hexRadius*0.6 - 4)
+		drawTextWith(screen, smallFont, s, x, y, clr)
 	}
 }
