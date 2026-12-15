@@ -100,6 +100,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	g.drawGrid(screen)
 
 	g.drawUnits(screen)
+	g.drawParticles(screen)
 	g.drawDamagePopups(screen, false)
 	g.drawDirectionArrows(screen)
 	g.drawUI(screen)
@@ -446,6 +447,18 @@ func drawTextWith(screen *ebiten.Image, f *pixelFont, s string, x, y int, clr co
 			screen.DrawImage(f.glyphs[r-firstGlyph], &op)
 		}
 		cx += f.w
+	}
+}
+
+func (g *Game) drawParticles(screen *ebiten.Image) {
+	now := time.Now()
+	for _, p := range g.particles {
+		t := float32(now.Sub(p.born).Seconds() / TurnLengthInSeconds)
+		if t >= 1 {
+			continue
+		}
+		e := 1 - (1-t)*(1-t)
+		vector.DrawFilledRect(screen, p.x+p.dx*e-p.size/2, p.y+p.dy*e-p.size/2, p.size, p.size, p.color, false)
 	}
 }
 

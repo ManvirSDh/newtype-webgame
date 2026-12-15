@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"math/rand"
 	"time"
@@ -40,6 +41,14 @@ type Game struct {
 	placingMine      bool
 	gameOverAt       time.Time
 	popups           []damagePopup
+	particles        []particle
+}
+
+type particle struct {
+	x, y, dx, dy float32
+	size         float32
+	color        color.RGBA
+	born         time.Time
 }
 
 type damagePopup struct {
@@ -141,6 +150,7 @@ func (g *Game) Update() error {
 	g.lastTime = now
 
 	g.expirePopups(now)
+	g.expireParticles(now)
 	g.updateTurn()
 	g.handleInput()
 	g.Assertions()
@@ -150,6 +160,34 @@ func (g *Game) Update() error {
 }
 
 // If both hit zero on the same turn tick the player loses.
+func (g *Game) explode(u *Unit) {
+	hexRadius, _, _, _, _ := calcGridSize()
+	now := time.Now()
+	n := 10 + rand.Intn(10)
+	for i := 0; i < n; i++ {
+		angle := rand.Float64() * 2 * math.Pi
+		reach := float64(hexRadius) * 1.5 * (0.5 + 0.5*rand.Float64())
+		g.particles = append(g.particles, particle{
+			x: u.X, y: u.Y,
+			dx:    float32(math.Cos(angle) * reach),
+			dy:    float32(math.Sin(angle) * reach),
+			size:  float32(3 + rand.Intn(5)),
+			color: color.RGBA{R: 255, G: uint8(rand.Intn(256)), A: 255},
+			born:  now,
+		})
+	}
+}
+
+func (g *Game) expireParticles(now time.Time) {
+	live := g.particles[:0]
+	for _, p := range g.particles {
+		if now.Sub(p.born).Seconds() < TurnLengthInSeconds {
+			live = append(live, p)
+		}
+	}
+	g.particles = live
+}
+
 func (g *Game) expirePopups(now time.Time) {
 	live := g.popups[:0]
 	for _, p := range g.popups {
@@ -343,6 +381,7 @@ func (g *Game) resolveCombat() {
 				alive = append(alive, u)
 				continue
 			}
+			g.explode(u)
 			if c, r, ok := g.cellOf(u); ok {
 				g.grid[c][r].unitInside = nil
 			}
@@ -418,6 +457,7 @@ func (g *Game) handleMinePlacement() {
 }
 
 func (g *Game) removeUnit(u *Unit) {
+	g.explode(u)
 	if c, r, ok := g.cellOf(u); ok {
 		g.grid[c][r].unitInside = nil
 	}
